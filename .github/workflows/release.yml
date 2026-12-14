@@ -155,11 +155,15 @@ jobs:
             dist/manifest.json
 
       - name: Notify AURA Online Hub Registry
-        if: inputs.dry_run != true && secrets.AURA_REGISTRY_TOKEN != ''
+        if: inputs.dry_run != true
         env:
           REG_TOKEN: ${{ secrets.AURA_REGISTRY_TOKEN }}
           CALLER_REPO: ${{ github.repository }}
         run: |
+          if [ -z "$REG_TOKEN" ]; then
+            echo "AURA_REGISTRY_TOKEN not configured; skipping instant Online Hub ping."
+            exit 0
+          fi
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${REG_TOKEN}" \
