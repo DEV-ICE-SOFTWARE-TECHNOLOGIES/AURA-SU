@@ -1,0 +1,109 @@
+schema_version = 2
+id = "dev.ice.aura.su"
+name = "AURA-SU Universal Root AIO"
+version = "1.0.0"
+author = "DEV-ICE SOFTWARE TECHNOLOGIES"
+description = "Pure-AURA Zero-Bloat Universal Root AIO (Magisk / Kitsune / Canary, KernelSU / KSU-Next / SukiSU-Ultra LKM, APatch). MIT OR Apache-2.0."
+package_kind = "systemless-module"
+default_theme = "g100"
+
+[compat]
+min_api = 29
+allowed_abis = ["arm64-v8a"]
+requires_root = false
+requires_recovery = false
+
+[[pages]]
+id = "welcome"
+kind = "welcome"
+title = "AURA-SU Universal Root AIO"
+subtitle = "100% Pure-AURA · MIT OR Apache-2.0"
+body = [
+  "Bundles verified upstream artifacts for Magisk & Forks, KernelSU & Forks (GKI 2.0 LKM), and APatch (KernelPatch).",
+  "Every APK, AArch64 ELF (including magiskboot), and GKI .ko module is SHA-256 verified against upstream releases at build time.",
+  "Enforces strict per-method partition dispatch: APatch targets boot ONLY; KernelSU verifies authoritative KMI before any write."
+]
+primary_action = "Configure"
+
+[[pages]]
+id = "method"
+kind = "checklist"
+title = "Select Root Method & Payload"
+subtitle = "Choose the active root payload staged for AURA Root Manager & Boot Patcher."
+primary_action = "Install"
+
+[[pages.items]]
+id = "stage_all_payloads"
+title = "Stage All Verified Root Payloads"
+subtitle = "Stages Magisk, KernelSU LKM, and APatch assets to /data/adb/aura/su/payloads for offline & OTA slot patching."
+badge = "ALL"
+selected = true
+
+[[pages.items]]
+id = "magisk_official"
+title = "Magisk Official"
+subtitle = "Targets init_boot (or boot fallback) with /data/adb/aura/work staging and stub.apk suppression."
+badge = "MAGISK"
+radio_group = "root_method"
+selected = true
+
+[[pages.items]]
+id = "kitsune_mask"
+title = "Kitsune Mask"
+subtitle = "Magisk fork with SuList & MagiskHide support."
+badge = "KITSUNE"
+radio_group = "root_method"
+selected = false
+
+[[pages.items]]
+id = "magisk_alpha"
+title = "Magisk Canary / Alpha"
+subtitle = "Latest upstream Canary/Alpha APK channel."
+badge = "CANARY"
+radio_group = "root_method"
+selected = false
+
+[[pages.items]]
+id = "ksu_official"
+title = "KernelSU Official (LKM)"
+subtitle = "GKI 2.0 LKM mode with authoritative boot<slot> KMI verification."
+badge = "KSU"
+radio_group = "root_method"
+selected = false
+
+[[pages.items]]
+id = "ksu_next"
+title = "KernelSU-Next (LKM)"
+subtitle = "KernelSU-Next GKI 2.0 LKM payload."
+badge = "KSU-NEXT"
+radio_group = "root_method"
+selected = false
+
+[[pages.items]]
+id = "sukisu_ultra"
+title = "SukiSU-Ultra (LKM)"
+subtitle = "SukiSU-Ultra GKI 2.0 LKM payload with SUSFS integration."
+badge = "SUKISU"
+radio_group = "root_method"
+selected = false
+
+[[pages.items]]
+id = "apatch_kp"
+title = "APatch (KernelPatch)"
+subtitle = "Hard-enforced boot-ONLY KernelPatch with SuperKey 0600 protection."
+badge = "APATCH"
+radio_group = "root_method"
+selected = false
+
+[[pages]]
+id = "install"
+kind = "install"
+title = "Installing AURA-SU Payload"
+subtitle = "Verifying checksums and staging universal root artifacts..."
+phases = [
+  "Pre-Flight Architecture & SHA-256 Verification",
+  "Stage Verified Root Payloads (/data/adb/aura/su/payloads)",
+  "Install AURA Runtime & Root Manager Integration",
+  "Register Boot-Patcher Artifacts & Cleanup",
+]
+primary_action = "Finish"

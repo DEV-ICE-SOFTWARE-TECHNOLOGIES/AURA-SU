@@ -1,0 +1,14 @@
+# Build, cache, and fetched runtime artifacts (Zero-Bloat: never commit binaries or ZIPs)
+dist/
+cache/
+work/
+build/
+__pycache__/
+*.pyc
+*.pyo
+*.zip
+*.apk
+*.ko
+*.img
+.DS_Store
+Thumbs.db

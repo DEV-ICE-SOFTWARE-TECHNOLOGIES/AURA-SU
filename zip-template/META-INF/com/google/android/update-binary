@@ -1,0 +1,226 @@
+#!/sbin/sh
+# AURA-SU — Pure-AURA Dual-Mode Bootstrap (Custom Recovery BOOTMODE=0 & Android BOOTMODE=1)
+# Dual-licensed under MIT OR Apache-2.0. Pure-AURA native dispatch, no global BLOCK=auto.
+
+umask 022
+
+# Handle both Recovery invocation (update-binary <api> <outfd> <zipfile>)
+# and customize.sh delegation (update-binary <outfd> <zipfile>)
+if [ -n "$3" ] && [ -f "$3" ]; then
+  OUTFD="$2"
+  ZIPFILE="$3"
+elif [ -n "$2" ] && [ -f "$2" ]; then
+  OUTFD="$1"
+  ZIPFILE="$2"
+else
+  OUTFD="${OUTFD:-1}"
+  ZIPFILE="${ZIPFILE:-$1}"
+fi
+
+ui_print() {
+  if [ -n "$OUTFD" ] && [ -e "/proc/self/fd/$OUTFD" ]; then
+    printf 'ui_print %s\nui_print\n' "$1" > "/proc/self/fd/$OUTFD" 2>/dev/null && return 0
+  fi
+  printf '%s\n' "$1"
+}
+
+abort() {
+  ui_print "! $1"
+  exit 1
+}
+
+# Detect Booted Android (BOOTMODE=1) vs Custom Recovery (BOOTMODE=0)
+case "${BOOTMODE:-}" in
+  true|1)  BOOTMODE_NUM=1 ;;
+  false|0) BOOTMODE_NUM=0 ;;
+  *)
+    if (ps -A 2>/dev/null || ps 2>/dev/null) | grep -qE "zygote|surfaceflinger" \
+       || [ -n "$(pidof zygote zygote64 surfaceflinger 2>/dev/null)" ]; then
+      BOOTMODE_NUM=1
+    else
+      BOOTMODE_NUM=0
+    fi
+    ;;
+esac
+
+# Safe staging strictly outside /dev/tmp (protects against Magisk rm -rf /dev/tmp)
+if [ "$BOOTMODE_NUM" = "1" ]; then
+  if [ -d /data/adb ] && [ -w /data/adb ]; then
+    WORK="/data/adb/aura/work/aura-su-$$"
+  else
+    WORK="/data/local/tmp/aura-su-$$"
+  fi
+else
+  WORK="/tmp/aura-su-$$"
+fi
+
+cleanup() {
+  rm -f \
+    "$WORK/superkey.txt" \
+    /tmp/aura-su-superkey* \
+    /data/adb/aura/work/aura-su-superkey* \
+    2>/dev/null || true
+  rm -rf "$WORK" 2>/dev/null || true
+  # Ensure zero empty stub leftovers remain in BOOTMODE=1
+  if [ "$BOOTMODE_NUM" = "1" ]; then
+    rm -rf /data/adb/modules/aura_su /data/adb/modules_update/aura_su 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT HUP INT TERM
+
+[ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "Missing ZIP package path"
+
+ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+ui_print "  DEV-ICE AURA-SU — Pure-AURA Root AIO"
+ui_print "  MIT OR Apache-2.0 · Pure-AURA Native"
+ui_print "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+rm -rf "$WORK"
+mkdir -p "$WORK" || abort "Failed to create staging directory: $WORK"
+
+unzip -o "$ZIPFILE" \
+  "aura-arm64" \
+  "aura-su.manifest.json" \
+  "aura-module/*" \
+  "tools/magiskboot" \
+  "payloads/*" \
+  -d "$WORK" >/dev/null 2>&1 || abort "Failed to unpack AURA-SU archive"
+
+AURA_BIN="$WORK/aura-arm64"
+MANIFEST="$WORK/aura-su.manifest.json"
+[ -f "$AURA_BIN" ] || abort "Missing aura-arm64 inside archive"
+[ -f "$MANIFEST" ] || abort "Missing aura-su.manifest.json inside archive"
+
+# Mandatory SHA-256 verification of aura-arm64 before chmod +x and execution
+EXPECTED_SHA="$(sed -n '/"aura_arm64"[[:space:]]*:/,/}/s/.*"sha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]\{64\}\)".*/\1/p' "$MANIFEST" | head -n1)"
+[ -n "$EXPECTED_SHA" ] || abort "Missing aura_arm64 SHA-256 in aura-su.manifest.json"
+
+if command -v sha256sum >/dev/null 2>&1; then
+  ACTUAL_SHA="$(sha256sum "$AURA_BIN" | awk '{print $1}')"
+elif command -v busybox >/dev/null 2>&1; then
+  ACTUAL_SHA="$(busybox sha256sum "$AURA_BIN" | awk '{print $1}')"
+else
+  abort "sha256sum unavailable to verify aura-arm64 integrity"
+fi
+
+[ "$ACTUAL_SHA" = "$EXPECTED_SHA" ] || abort "aura-arm64 SHA-256 mismatch (expected $EXPECTED_SHA, got $ACTUAL_SHA)"
+ui_print "- Verified aura-arm64 SHA-256: $(printf '%s' "$ACTUAL_SHA" | cut -c1-16)..."
+
+chmod 0755 "$AURA_BIN" || abort "Failed to chmod aura-arm64"
+[ -f "$WORK/tools/magiskboot" ] && chmod 0755 "$WORK/tools/magiskboot" 2>/dev/null || true
+
+# Stage verified payloads into /data/adb/aura/su for persistent Root Manager & OTA slot patching
+if [ "$BOOTMODE_NUM" = "0" ] && ! grep -q " /data " /proc/mounts 2>/dev/null; then
+  mount /data 2>/dev/null || true
+fi
+
+if [ -d /data/adb ] && [ -w /data/adb ]; then
+  SU_HOME="/data/adb/aura/su"
+  mkdir -p "$SU_HOME/payloads" "$SU_HOME/tools" 2>/dev/null || true
+  chmod 0750 /data/adb/aura "$SU_HOME" 2>/dev/null || true
+  cp -f "$MANIFEST" "$SU_HOME/aura-su.manifest.json" 2>/dev/null || true
+  [ -f "$WORK/tools/magiskboot" ] && cp -f "$WORK/tools/magiskboot" "$SU_HOME/tools/magiskboot" 2>/dev/null || true
+  chmod 0755 "$SU_HOME/tools/magiskboot" 2>/dev/null || true
+  if [ -d "$WORK/payloads" ]; then
+    cp -af "$WORK/payloads/." "$SU_HOME/payloads/" 2>/dev/null || true
+    find "$SU_HOME/payloads" -type f \( -name "ksud*" -o -name "kptools*" \) -exec chmod 0755 {} + 2>/dev/null || true
+  fi
+  ui_print "- Staged verified root payloads to $SU_HOME/payloads"
+fi
+
+export AURA_SU_MANIFEST="$MANIFEST"
+export AURA_SU_PAYLOAD_DIR="$WORK/payloads"
+export AURA_SU_MAGISKBOOT="$WORK/tools/magiskboot"
+export AURA_SU_AURA_SOURCE="$WORK/aura-module"
+
+# Headless / preset root dispatch mode (AURA_SU_METHOD=magisk|kitsune|magisk_alpha|ksu|ksu_next|sukisu|apatch)
+if [ -n "${AURA_SU_METHOD:-}" ]; then
+  METHOD="$AURA_SU_METHOD"
+  SLOT="${AURA_SU_SLOT:-active}"
+  VARIANT="${AURA_SU_VARIANT:-}"
+  REC_FLAG=""
+  HANDOVER_FLAG=""
+  if [ "$BOOTMODE_NUM" = "0" ]; then
+    REC_FLAG="--recovery"
+  else
+    HANDOVER_FLAG="--ors-handover"
+  fi
+
+  ui_print "- Inspecting boot target for '$METHOD' (slot=$SLOT)..."
+  "$AURA_BIN" root boot-inspect --method "$METHOD" --slot "$SLOT" $REC_FLAG || abort "boot-inspect failed for $METHOD"
+
+  case "$METHOD" in
+    magisk|kitsune|magisk_alpha|alpha|canary)
+      APK_PATH="$(find "$WORK/payloads/$METHOD" -maxdepth 1 -type f -name '*.apk' 2>/dev/null | head -n1)"
+      [ -n "$APK_PATH" ] || abort "Missing APK payload for $METHOD"
+      ui_print "- Patching boot via aura-arm64 ($METHOD)..."
+      if [ -n "$VARIANT" ]; then
+        "$AURA_BIN" root boot-patch --method "$METHOD" --variant "$VARIANT" --slot "$SLOT" \
+          --magisk-apk "$APK_PATH" --magiskboot "$WORK/tools/magiskboot" \
+          --aura-source "$WORK/aura-module" $REC_FLAG $HANDOVER_FLAG || abort "boot-patch failed"
+      else
+        "$AURA_BIN" root boot-patch --method "$METHOD" --slot "$SLOT" \
+          --magisk-apk "$APK_PATH" --magiskboot "$WORK/tools/magiskboot" \
+          --aura-source "$WORK/aura-module" $REC_FLAG $HANDOVER_FLAG || abort "boot-patch failed"
+      fi
+      ;;
+    ksu|ksu_next|sukisu)
+      KSUD_BIN="$(find "$WORK/payloads/$METHOD" -maxdepth 1 -type f -name 'ksud*' 2>/dev/null | head -n1)"
+      [ -n "$KSUD_BIN" ] || abort "Missing ksud payload for $METHOD"
+      chmod 0755 "$KSUD_BIN"
+      ui_print "- Patching boot via aura-arm64 ($METHOD LKM)..."
+      if [ -n "$VARIANT" ]; then
+        "$AURA_BIN" root boot-patch --method "$METHOD" --variant "$VARIANT" --slot "$SLOT" \
+          --ksud "$KSUD_BIN" --lkm-dir "$WORK/payloads/$METHOD" --magiskboot "$WORK/tools/magiskboot" \
+          --aura-source "$WORK/aura-module" $REC_FLAG $HANDOVER_FLAG || abort "boot-patch failed"
+      else
+        "$AURA_BIN" root boot-patch --method "$METHOD" --slot "$SLOT" \
+          --ksud "$KSUD_BIN" --lkm-dir "$WORK/payloads/$METHOD" --magiskboot "$WORK/tools/magiskboot" \
+          --aura-source "$WORK/aura-module" $REC_FLAG $HANDOVER_FLAG || abort "boot-patch failed"
+      fi
+      ;;
+    apatch)
+      KPTOOLS_BIN="$WORK/payloads/apatch/kptools-android"
+      KPIMG_PATH="$WORK/payloads/apatch/kpimg-android"
+      [ -f "$KPTOOLS_BIN" ] || abort "Missing kptools-android for APatch"
+      [ -f "$KPIMG_PATH" ] || abort "Missing kpimg-android for APatch"
+      chmod 0755 "$KPTOOLS_BIN"
+      ui_print "- Patching boot via aura-arm64 (APatch boot-ONLY)..."
+      if [ -n "${AURA_SU_SUPERKEY:-}" ]; then
+        "$AURA_BIN" root boot-patch --method apatch --slot "$SLOT" \
+          --kptools "$KPTOOLS_BIN" --kpimg "$KPIMG_PATH" --magiskboot "$WORK/tools/magiskboot" \
+          --superkey "$AURA_SU_SUPERKEY" --aura-source "$WORK/aura-module" \
+          $REC_FLAG $HANDOVER_FLAG || abort "APatch boot-patch failed"
+      else
+        "$AURA_BIN" root boot-patch --method apatch --slot "$SLOT" \
+          --kptools "$KPTOOLS_BIN" --kpimg "$KPIMG_PATH" --magiskboot "$WORK/tools/magiskboot" \
+          --aura-source "$WORK/aura-module" $REC_FLAG $HANDOVER_FLAG || abort "APatch boot-patch failed"
+      fi
+      ;;
+    *)
+      abort "Unsupported AURA_SU_METHOD: $METHOD"
+      ;;
+  esac
+  exit 0
+fi
+
+# Interactive AURA Touch GUI Mode (Recovery DRM/KMS or Android SurfaceControl)
+if [ "$BOOTMODE_NUM" = "0" ]; then
+  ui_print "- Launching AURA Recovery DRM/KMS Touch GUI..."
+  (
+    unset LD_PRELOAD LD_LIBRARY_PATH CLASSPATH ASH_STANDALONE
+    export PATH="/system/bin:/sbin:/vendor/bin:$PATH"
+    exec "$AURA_BIN" run --theme g100 --backend recovery
+  ) || ui_print "! AURA GUI exited with code $?"
+else
+  ui_print "- Launching AURA Android Touch GUI..."
+  (
+    unset LD_PRELOAD LD_LIBRARY_PATH CLASSPATH ASH_STANDALONE
+    export PATH="/system/bin:/system/xbin:/vendor/bin:$PATH"
+    export ANDROID_ROOT="${ANDROID_ROOT:-/system}"
+    export ANDROID_DATA="${ANDROID_DATA:-/data}"
+    exec "$AURA_BIN" run --theme g100 --backend android
+  ) || ui_print "! AURA GUI exited with code $?"
+fi
+
+exit 0

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "project": "AURA-SU",
+  "license": "MIT OR Apache-2.0",
+  "build_date_utc": "{{BUILD_DATE_UTC}}",
+  "aura_release": "{{AURA_RELEASE}}",
+  "bundle_fingerprint": "{{BUNDLE_FINGERPRINT}}",
+  "aura_arm64": {
+    "relpath": "aura-arm64",
+    "sha256": "{{AURA_ARM64_SHA256}}",
+    "size": 0
+  },
+  "aura_installer_zip": {
+    "tag": "{{AURA_RELEASE}}",
+    "sha256": "{{AURA_ZIP_SHA256}}",
+    "size": 0
+  },
+  "magiskboot": {
+    "relpath": "tools/magiskboot",
+    "sha256": "{{MAGISKBOOT_SHA256}}",
+    "size": 0,
+    "source": "magisk:lib/arm64-v8a/libmagiskboot.so"
+  },
+  "methods": []
+}

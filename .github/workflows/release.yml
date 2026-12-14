@@ -1,0 +1,167 @@
+name: AURA-SU Zero-Bloat Auto-Release
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: 'Force new release even if upstream versions are unchanged'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Build & verify AURA-SU.zip without publishing a GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      aura_version:
+        description: 'AURA release tag (default: latest)'
+        required: false
+        default: 'latest'
+        type: string
+      magisk_alpha_url:
+        description: 'Optional direct APK URL override for Magisk Alpha'
+        required: false
+        default: ''
+        type: string
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: aura-su-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-gate:
+    name: Pure-AURA Audit & Dry-Run ZIP Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: POSIX shell syntax check
+        run: |
+          sh -n zip-template/META-INF/com/google/android/update-binary
+          sh -n zip-template/customize.sh
+
+      - name: Build offline dry-run ZIP & run full audit suite
+        run: |
+          python3 build.py --skip-fetch --out dist/AURA-SU-dryrun.zip
+          python3 tests/test_suite.py --zip dist/AURA-SU-dryrun.zip
+
+  check-upstream:
+    name: Check Upstream AURA & Root Releases
+    needs: ci-gate
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.changed }}
+      upstream_lock: ${{ steps.check.outputs.upstream_lock }}
+      aura_tag: ${{ steps.check.outputs.aura_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Probe upstream versions
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          MAGISK_ALPHA_URL: ${{ inputs.magisk_alpha_url || '' }}
+        run: |
+          FORCE="false"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_release }}" = "true" ]; then
+            FORCE="true"
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            FORCE="true"
+          fi
+          python3 scripts/check_updates.py \
+            --repo "${{ github.repository }}" \
+            --aura-version "${{ inputs.aura_version || 'latest' }}" \
+            --force "$FORCE"
+
+  build-and-release:
+    name: Fetch Verified Root Payloads & Publish AURA-SU
+    needs: check-upstream
+    if: needs.check-upstream.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Fetch, verify & package AURA-SU.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_LOCK: ${{ needs.check-upstream.outputs.upstream_lock }}
+          MAGISK_ALPHA_URL: ${{ inputs.magisk_alpha_url || '' }}
+        run: |
+          python3 build.py \
+            --aura-version "${{ inputs.aura_version || 'latest' }}" \
+            --out dist/AURA-SU.zip
+          python3 tests/test_suite.py --zip dist/AURA-SU.zip
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-su
+          path: |
+            dist/AURA-SU.zip
+            dist/SHA256SUMS.txt
+            dist/manifest.json
+            dist/release-notes.md
+
+      - name: Refresh rolling latest release tag
+        if: inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --repo "${{ github.repository }}" --cleanup-tag --yes 2>/dev/null || true
+
+      - name: Publish GitHub Release
+        if: inputs.dry_run != true
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "AURA-SU (Latest • ${{ needs.check-upstream.outputs.aura_tag }})"
+          body_path: dist/release-notes.md
+          prerelease: false
+          make_latest: true
+          files: |
+            dist/AURA-SU.zip
+            dist/SHA256SUMS.txt
+            dist/manifest.json
+
+      - name: Notify AURA Online Hub Registry
+        if: inputs.dry_run != true && secrets.AURA_REGISTRY_TOKEN != ''
+        env:
+          REG_TOKEN: ${{ secrets.AURA_REGISTRY_TOKEN }}
+          CALLER_REPO: ${{ github.repository }}
+        run: |
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${REG_TOKEN}" \
+            -d "{\"event_type\":\"aura-register\",\"client_payload\":{\"repo\":\"${CALLER_REPO}\"}}" \
+            "https://api.github.com/repos/DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA/dispatches" >/dev/null 2>&1 || true
