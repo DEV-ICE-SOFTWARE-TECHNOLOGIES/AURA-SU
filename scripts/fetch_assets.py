@@ -4,10 +4,10 @@ Pure-AURA Asset Fetcher & Verifier for AURA-SU (Python 3.10+ stdlib only).
 Dual-licensed under MIT OR Apache-2.0.
 
 Consumes `registry/sources.json` directly from DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA,
-downloads `aura-arm64`, `AURA-Universal-Installer-arm64.zip`, `SHA256SUMS.txt`, and
-all 7 upstream root methods, verifies SHA-256 digests, Magisk APK ZIP layout,
-and AArch64 ELF (EM_AARCH64) headers, extracts `magiskboot` from Magisk.apk, and
-writes `aura-su.manifest.json`.
+downloads `aura-arm64`, the versioned AURA installer ZIP, `SHA256SUMS.txt`, and all
+7 upstream root methods, verifies SHA-256 digests, Magisk APK ZIP layout, and
+AArch64 ELF (EM_AARCH64) headers, extracts `magiskboot` from Magisk.apk, and writes
+`aura-su.manifest.json`.
 """
 
 from __future__ import annotations
@@ -229,6 +229,18 @@ def get_aura_release(repo: str, aura_version: str) -> dict[str, Any]:
     if aura_version == "latest":
         return http_get_json(f"https://api.github.com/repos/{repo}/releases/latest")
     return http_get_json(f"https://api.github.com/repos/{repo}/releases/tags/{aura_version}")
+
+
+def find_aura_zip_asset(assets: list[dict[str, Any]], tag: str) -> dict[str, Any]:
+    expected_names = (f"AURA-{tag}.zip", "AURA-Universal-Installer-arm64.zip")
+    for name in expected_names:
+        found = next((asset for asset in assets if asset.get("name") == name), None)
+        if found:
+            return found
+    raise RuntimeError(
+        f"AURA release {tag} missing ZIP asset "
+        f"(expected '{expected_names[0]}' or legacy '{expected_names[1]}')"
+    )
 
 
 def extract_aura_module(zip_bytes: bytes, dest_dir: Path) -> None:
@@ -656,7 +668,7 @@ def fetch_and_stage(
 
     sums_asset = find_aura_asset("SHA256SUMS.txt")
     bin_asset = find_aura_asset("aura-arm64")
-    zip_asset = find_aura_asset("AURA-Universal-Installer-arm64.zip")
+    zip_asset = find_aura_zip_asset(aura_assets, aura_tag)
 
     sums_text = download_cached(sums_asset["browser_download_url"], cache_dir, f"aura-{aura_tag}-SHA256SUMS.txt").decode("utf-8")
     expected_sums = parse_sha256sums(sums_text)
@@ -668,10 +680,11 @@ def fetch_and_stage(
     verify_aarch64_elf(aura_bin, label="aura-arm64")
     (stage_dir / "aura-arm64").write_bytes(aura_bin)
 
-    aura_zip = download_cached(zip_asset["browser_download_url"], cache_dir, f"aura-{aura_tag}-AURA-Universal-Installer-arm64.zip")
+    zip_name = zip_asset["name"]
+    aura_zip = download_cached(zip_asset["browser_download_url"], cache_dir, f"aura-{aura_tag}-{zip_name}")
     aura_zip_sha = sha256_bytes(aura_zip)
-    if "AURA-Universal-Installer-arm64.zip" in expected_sums and aura_zip_sha != expected_sums["AURA-Universal-Installer-arm64.zip"]:
-        raise ValueError("AURA-Universal-Installer-arm64.zip SHA-256 mismatch against SHA256SUMS.txt")
+    if zip_name in expected_sums and aura_zip_sha != expected_sums[zip_name]:
+        raise ValueError(f"{zip_name} SHA-256 mismatch against SHA256SUMS.txt")
     extract_aura_module(aura_zip, stage_dir / "aura-module")
 
     print(f"[fetch] AURA {aura_tag}: aura-arm64 ({len(aura_bin):,} B) + aura-module verified")

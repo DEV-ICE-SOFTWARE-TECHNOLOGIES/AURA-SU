@@ -30,6 +30,7 @@ from fetch_assets import (  # noqa: E402
     build_mock_apk_bytes,
     bundle_fingerprint,
     extract_magiskboot_from_apk,
+    find_aura_zip_asset,
     verify_aarch64_elf,
     verify_magisk_apk,
 )
@@ -120,6 +121,17 @@ def check_manifests_and_workflow() -> None:
 
 
 def check_python_unit_tests() -> None:
+    # 0. AURA releases use versioned ZIP names; accept existing legacy releases too.
+    versioned_zip = {"name": "AURA-V261212.zip", "browser_download_url": "https://example.invalid/AURA-V261212.zip"}
+    legacy_zip = {"name": "AURA-Universal-Installer-arm64.zip", "browser_download_url": "https://example.invalid/legacy.zip"}
+    assert find_aura_zip_asset([versioned_zip], "V261212") == versioned_zip
+    assert find_aura_zip_asset([legacy_zip], "V261207") == legacy_zip
+    try:
+        find_aura_zip_asset([], "V261212")
+        raise AssertionError("Expected find_aura_zip_asset to reject releases without an installer ZIP")
+    except RuntimeError as exc:
+        assert "AURA-V261212.zip" in str(exc)
+
     # 1. Magisk APK validator + magiskboot extraction
     good_apk = build_mock_apk_bytes("test")
     verify_magisk_apk(good_apk, "good.apk")
