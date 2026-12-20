@@ -79,16 +79,16 @@ rm -rf "$WORK"
 mkdir -p "$WORK" || abort "Failed to create staging directory: $WORK"
 
 unzip -o "$ZIPFILE" \
-  "aura-arm64" \
+  "system/bin/aura" \
   "aura-su.manifest.json" \
   "aura-module/*" \
   "tools/magiskboot" \
   "payloads/*" \
   -d "$WORK" >/dev/null 2>&1 || abort "Failed to unpack AURA-SU archive"
 
-AURA_BIN="$WORK/aura-arm64"
+AURA_BIN="$WORK/system/bin/aura"
 MANIFEST="$WORK/aura-su.manifest.json"
-[ -f "$AURA_BIN" ] || abort "Missing aura-arm64 inside archive"
+[ -f "$AURA_BIN" ] || abort "Missing system/bin/aura inside archive"
 [ -f "$MANIFEST" ] || abort "Missing aura-su.manifest.json inside archive"
 
 # Mandatory SHA-256 verification of aura-arm64 before chmod +x and execution

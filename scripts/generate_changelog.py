@@ -39,7 +39,7 @@ def render_release_notes(manifest: dict[str, Any]) -> str:
         "> **100% Pure-AURA (MIT OR Apache-2.0) · Zero Binaries Committed to Git**",
         "",
         f"- **Build Date (UTC):** `{manifest.get('build_date_utc', 'unknown')}`",
-        f"- **AURA Runtime:** [`{aura_tag}`](https://github.com/DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA/releases/tag/{aura_tag}) (`aura-arm64` `{aura_bin.get('sha256', '')[:12]}`)",
+        f"- **AURA Runtime:** [`{aura_tag}`](https://github.com/DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA/releases/tag/{aura_tag}) (`system/bin/aura` `{aura_bin.get('sha256', '')[:12]}` packaged via `DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main`)",
         f"- **Extracted `magiskboot`:** `tools/magiskboot` (`{mb_info.get('sha256', '')[:12]}` from official `Magisk.apk`)",
         f"- **Bundled Root Methods:** `{len(ok_items)}` active" + (f" (`{len(skipped)}` skipped)" if skipped else ""),
         f"- **Total Root Payload:** `{human_size(total_payload)}`",

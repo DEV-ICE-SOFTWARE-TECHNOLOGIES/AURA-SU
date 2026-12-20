@@ -500,7 +500,8 @@ def stage_dryrun_assets(
 ) -> dict[str, Any]:
     """Generate verified synthetic mock assets for offline --skip-fetch builds & tests."""
     aura_bin = build_mock_aarch64_elf(64 * 1024)
-    (stage_dir / "aura-arm64").write_bytes(aura_bin)
+    (stage_dir / "system" / "bin").mkdir(parents=True, exist_ok=True)
+    (stage_dir / "system" / "bin" / "aura").write_bytes(aura_bin)
 
     # Synthetic aura-module matching embed_aura_bootstrap_module layout
     aura_mod = stage_dir / "aura-module"
@@ -610,10 +611,11 @@ def stage_dryrun_assets(
         "dry_run": True,
         "build_date_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "aura_release": "dryrun",
+        "packager": "DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main",
         "bundle_fingerprint": fp,
         "upstream_lock": os.environ.get("UPSTREAM_LOCK", fp[:16]),
         "aura_arm64": {
-            "relpath": "aura-arm64",
+            "relpath": "system/bin/aura",
             "sha256": sha256_bytes(aura_bin),
             "size": len(aura_bin),
         },
@@ -678,7 +680,8 @@ def fetch_and_stage(
     if "aura-arm64" in expected_sums and aura_bin_sha != expected_sums["aura-arm64"]:
         raise ValueError(f"aura-arm64 SHA-256 mismatch against SHA256SUMS.txt ({aura_bin_sha} != {expected_sums['aura-arm64']})")
     verify_aarch64_elf(aura_bin, label="aura-arm64")
-    (stage_dir / "aura-arm64").write_bytes(aura_bin)
+    (stage_dir / "system" / "bin").mkdir(parents=True, exist_ok=True)
+    (stage_dir / "system" / "bin" / "aura").write_bytes(aura_bin)
 
     zip_name = zip_asset["name"]
     aura_zip = download_cached(zip_asset["browser_download_url"], cache_dir, f"aura-{aura_tag}-{zip_name}")
@@ -745,10 +748,11 @@ def fetch_and_stage(
         "dry_run": False,
         "build_date_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "aura_release": aura_tag,
+        "packager": "DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main",
         "bundle_fingerprint": fp,
         "upstream_lock": os.environ.get("UPSTREAM_LOCK", fp[:16]),
         "aura_arm64": {
-            "relpath": "aura-arm64",
+            "relpath": "system/bin/aura",
             "sha256": aura_bin_sha,
             "size": len(aura_bin),
         },

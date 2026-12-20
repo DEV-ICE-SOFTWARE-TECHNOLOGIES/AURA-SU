@@ -83,6 +83,11 @@ def main() -> int:
     ap.add_argument("--sources-file", default="")
     ap.add_argument("--aura-version", default="latest")
     ap.add_argument("--work-dir", default="work/stage")
+    ap.add_argument(
+        "--stage-only",
+        action="store_true",
+        help="Stage work/stage and dist metadata without creating the ZIP (for DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main action)",
+    )
     args = ap.parse_args()
 
     out_default = "dist/AURA-SU-dryrun.zip" if args.skip_fetch else "dist/AURA-SU.zip"
@@ -118,21 +123,26 @@ def main() -> int:
         skip_fetch=args.skip_fetch,
     )
 
-    # 3. Package ZIP & write dist/manifest.json, dist/SHA256SUMS.txt, dist/release-notes.md
-    count, zip_sha = build_zip(stage_dir, out_zip)
+    # 3. Write dist metadata; package ZIP unless --stage-only is requested
     dist_dir = out_zip.parent
+    dist_dir.mkdir(parents=True, exist_ok=True)
     (dist_dir / "manifest.json").write_text(
         (stage_dir / "aura-su.manifest.json").read_text(encoding="utf-8"),
         encoding="utf-8",
         newline="\n",
     )
-    (dist_dir / "SHA256SUMS.txt").write_text(
-        f"{zip_sha}  {out_zip.name}\n",
+    (dist_dir / "release-notes.md").write_text(
+        render_release_notes(manifest),
         encoding="utf-8",
         newline="\n",
     )
-    (dist_dir / "release-notes.md").write_text(
-        render_release_notes(manifest),
+    if args.stage_only:
+        print(f"[build] Staged {stage_dir} (ready for AURA action packaging)")
+        return 0
+
+    count, zip_sha = build_zip(stage_dir, out_zip)
+    (dist_dir / "SHA256SUMS.txt").write_text(
+        f"{zip_sha}  {out_zip.name}\n",
         encoding="utf-8",
         newline="\n",
     )

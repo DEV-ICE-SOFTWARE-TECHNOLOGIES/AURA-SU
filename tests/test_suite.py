@@ -115,6 +115,8 @@ def check_manifests_and_workflow() -> None:
     wf_text = wf_path.read_text(encoding="utf-8")
     assert "permissions:" in wf_text and "contents: write" in wf_text, "release.yml missing contents: write permission"
     assert "schedule:" in wf_text and "workflow_dispatch:" in wf_text, "release.yml missing schedule/dispatch triggers"
+    assert "repository_dispatch:" in wf_text, "release.yml missing repository_dispatch trigger"
+    assert "DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main" in wf_text, "release.yml must package via DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main"
     assert "tests/test_suite.py" in wf_text, "release.yml must invoke tests/test_suite.py"
 
     print("[PASS] aura-manifest.toml (Schema v2) & release.yml workflow audit")
@@ -194,7 +196,7 @@ def check_zip(zip_path: Path) -> None:
             "module.prop",
             "aura-manifest.toml",
             "aura-su.manifest.json",
-            "aura-arm64",
+            "system/bin/aura",
             "tools/magiskboot",
             "aura-module/module.prop",
             "aura-module/system/bin/aura",
@@ -208,13 +210,14 @@ def check_zip(zip_path: Path) -> None:
         for info in zf.infolist():
             p = Path(info.filename)
             mode = (info.external_attr >> 16) & 0o777
-            if p.name in ("update-binary", "customize.sh", "aura-arm64", "aura", "magiskboot") or p.suffix == ".sh":
+            if p.name in ("update-binary", "customize.sh", "aura") or p.suffix == ".sh":
                 assert mode == 0o755, f"{info.filename} mode={oct(mode)}, expected 0755"
             if p.suffix in (".sh", ".prop", ".toml", ".json") or p.name in ("update-binary", "updater-script"):
                 assert b"\r" not in zf.read(info.filename), f"CRLF byte inside {info.filename}"
 
         manifest = json.loads(zf.read("aura-su.manifest.json").decode("utf-8"))
-        aura_bytes = zf.read("aura-arm64")
+        aura_bytes = zf.read("system/bin/aura")
+        verify_aarch64_elf(aura_bytes, "zip:system/bin/aura")
         assert hashlib.sha256(aura_bytes).hexdigest() == manifest["aura_arm64"]["sha256"]
         mb_bytes = zf.read("tools/magiskboot")
         verify_aarch64_elf(mb_bytes, "zip:tools/magiskboot")

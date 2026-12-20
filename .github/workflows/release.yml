@@ -2,7 +2,9 @@ name: AURA-SU Zero-Bloat Auto-Release
 
 on:
   schedule:
-    - cron: '0 4 * * *'
+    - cron: '0 */6 * * *'
+  repository_dispatch:
+    types: [aura-release]
   workflow_dispatch:
     inputs:
       force_release:
@@ -63,7 +65,7 @@ jobs:
   check-upstream:
     name: Check Upstream AURA & Root Releases
     needs: ci-gate
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch'
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.check.outputs.changed }}
@@ -94,7 +96,7 @@ jobs:
           fi
           python3 scripts/check_updates.py \
             --repo "${{ github.repository }}" \
-            --aura-version "${{ inputs.aura_version || 'latest' }}" \
+            --aura-version "${{ github.event.client_payload.aura_tag || inputs.aura_version || 'latest' }}" \
             --force "$FORCE"
 
   build-and-release:
@@ -111,15 +113,43 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Fetch, verify & package AURA-SU.zip
+      - name: Stage verified root payloads & metadata
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           UPSTREAM_LOCK: ${{ needs.check-upstream.outputs.upstream_lock }}
           MAGISK_ALPHA_URL: ${{ inputs.magisk_alpha_url || '' }}
         run: |
           python3 build.py \
-            --aura-version "${{ inputs.aura_version || 'latest' }}" \
+            --stage-only \
+            --aura-version "${{ needs.check-upstream.outputs.aura_tag }}" \
             --out dist/AURA-SU.zip
+
+      - name: Package AURA-SU.zip with AURA Universal Installer Action
+        id: aura_pack
+        uses: DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main
+        with:
+          source_dir: work/stage
+          manifest: aura-manifest.toml
+          template: system-tool
+          aura_version: ${{ needs.check-upstream.outputs.aura_tag }}
+          output_zip: dist/AURA-SU.zip
+          normalize_lf: 'true'
+          validate_manifest: 'true'
+          universal_root_bridge: 'true'
+          register: 'false'
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify packaged AURA-SU.zip & write SHA256SUMS.txt
+        env:
+          PACKED_AURA: ${{ steps.aura_pack.outputs.aura_release }}
+          EXPECTED_AURA: ${{ needs.check-upstream.outputs.aura_tag }}
+          ZIP_SHA256: ${{ steps.aura_pack.outputs.sha256 }}
+        run: |
+          if [ "$PACKED_AURA" != "$EXPECTED_AURA" ]; then
+            echo "ERROR: Packaged AURA release ($PACKED_AURA) != expected ($EXPECTED_AURA)"
+            exit 1
+          fi
+          printf '%s  %s\n' "$ZIP_SHA256" "AURA-SU.zip" > dist/SHA256SUMS.txt
           python3 tests/test_suite.py --zip dist/AURA-SU.zip
           cat dist/SHA256SUMS.txt
 

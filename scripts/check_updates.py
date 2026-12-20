@@ -90,34 +90,47 @@ def probe_method_signature(entry: dict[str, Any]) -> str:
     raise RuntimeError(f"No matching upstream release found for '{mid}'")
 
 
-def get_published_release_lock(repo: str) -> str:
+def get_published_release_info(repo: str) -> tuple[str, str]:
     if not repo:
-        return ""
+        return "", ""
     try:
         rels = http_get_json(f"https://api.github.com/repos/{repo}/releases?per_page=5")
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            return ""
+            return "", ""
         raise
     if not isinstance(rels, list):
-        return ""
+        return "", ""
 
     for rel in rels:
+        lock = ""
+        aura_tag = ""
         assets = rel.get("assets") or []
         mf_asset = next((a for a in assets if a.get("name") == "manifest.json"), None)
         if mf_asset:
             try:
                 mf = json.loads(http_get_bytes(mf_asset["browser_download_url"], timeout=20).decode("utf-8"))
                 lock = str(mf.get("upstream_lock") or "").strip()
-                if lock:
-                    return lock
+                aura_tag = str(mf.get("aura_release") or "").strip()
             except Exception:
                 pass
         body = rel.get("body") or ""
-        m = re.search(r"<!--\s*upstream-lock:\s*([0-9a-f]+)\s*-->", body)
-        if m:
-            return m.group(1)
-    return ""
+        if not lock:
+            m = re.search(r"<!--\s*upstream-lock:\s*([0-9a-f]+)\s*-->", body)
+            if m:
+                lock = m.group(1)
+        if not aura_tag:
+            m_aura = re.search(r"<!--\s*aura-release:\s*([^\s>]+)\s*-->", body)
+            if m_aura:
+                aura_tag = m_aura.group(1)
+        if lock or aura_tag:
+            return lock, aura_tag
+    return "", ""
+
+
+def get_published_release_lock(repo: str) -> str:
+    lock, _ = get_published_release_info(repo)
+    return lock
 
 
 def main() -> int:
@@ -152,10 +165,15 @@ def main() -> int:
             print(f"[warn]  {mid:<18} skipped ({exc})", file=sys.stderr)
 
     upstream_lock = compute_upstream_lock(aura_tag, sigs)
-    published_lock = get_published_release_lock(args.repo)
+    published_lock, published_aura_tag = get_published_release_info(args.repo)
     force_flag = args.force.lower() == "true"
-    changed = force_flag or (upstream_lock != published_lock)
+    aura_changed = (not published_aura_tag) or (published_aura_tag != aura_tag)
+    changed = force_flag or (upstream_lock != published_lock) or (aura_tag != published_aura_tag)
 
+    print(
+        f"[check] latest_aura={aura_tag} published_aura={published_aura_tag or 'none'} "
+        f"aura_changed={aura_changed}"
+    )
     print(f"[check] upstream_lock={upstream_lock} published_lock={published_lock or 'none'} changed={changed}")
 
     gh_out = os.environ.get("GITHUB_OUTPUT")
