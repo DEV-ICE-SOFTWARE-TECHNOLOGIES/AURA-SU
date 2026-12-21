@@ -9,7 +9,7 @@
 ## Architecture Highlights
 
 - **100% Pure-AURA (Variant 1B):** Every partition lookup, KMI parse, boot-image patch, and touch UI session runs natively through `aura-arm64` (`aura run`, `aura root boot-inspect`, `aura root boot-patch`). No `anykernel.sh`, no `ak3-core.sh`, no global `BLOCK=auto`.
-- **Zero-Bloat Auto-Release CI:** No APKs, `.ko` modules, `magiskboot`, `kptools`, or `aura-arm64` binaries are stored in Git. GitHub Actions tracks `DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA` (`releases/latest` + `registry/sources.json`), automatically rebuilds on **both** upstream AURA releases (`repository_dispatch: aura-release` + 6-hourly cron) and upstream root updates, packages `AURA-SU.zip` directly via `DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main` (`action.yml`, single canonical `system/bin/aura` runtime), verifies SHA-256 / ZIP / `EM_AARCH64` ELF headers, extracts `tools/magiskboot` from the official `Magisk.apk`, and publishes `AURA-SU.zip` + `SHA256SUMS.txt` + `manifest.json`.
+- **Zero-Bloat Auto-Release CI:** No APKs, `.ko` modules, `magiskboot`, `kptools`, or `aura-arm64` binaries are stored in Git. GitHub Actions tracks `DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA` (`releases/latest` + `REGISTRY/sources.json`), automatically rebuilds on **both** upstream AURA releases (`repository_dispatch: aura-release` + 6-hourly cron) and upstream root updates, packages `AURA-SU.zip` directly via `DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA@main` (`action.yml`, single canonical `system/bin/aura` runtime), verifies SHA-256 / ZIP / `EM_AARCH64` ELF headers, extracts `tools/magiskboot` from the official `Magisk.apk`, and publishes `AURA-SU.zip` + `SHA256SUMS.txt` + `manifest.json`.
 - **Dual-Mode Pure-AURA Bootstrap (`update-binary` & `customize.sh`):**
   - **Custom Recovery (`BOOTMODE=0`):** Unpacks into `/tmp/aura-su-<pid>` (strictly outside `/dev/tmp`), verifies `aura-arm64` SHA-256 against `aura-su.manifest.json`, stages verified payloads into `/data/adb/aura/su/payloads/`, and launches AURA's DRM/KMS Touch GUI (`aura run --theme g100 --backend recovery`).
   - **Booted Android (`BOOTMODE=1`):** Stages strictly under `/data/adb/aura/work/aura-su-<pid>` (or `/data/local/tmp/aura-su-<pid>`), launches AURA's `SurfaceControl` Touch GUI, and cleans up all temporary/stub directories (`EXIT` trap) so zero empty stub modules remain.
@@ -38,7 +38,7 @@ python3 tests/test_suite.py --zip dist/AURA-SU.zip
 ## Upstream Credits & License
 
 - **Runtime & Root Engine:** [DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA](https://github.com/DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA) (MIT OR Apache-2.0)
-- **Root Methods Tracked via `registry/sources.json`:**
+- **Root Methods Tracked via `REGISTRY/sources.json`:**
   - `topjohnwu/Magisk` · `Jordan231111/KitsuneMagisk` (`AndnixSH/KitsuneMagisk`)
   - `tiann/KernelSU` · `KernelSU-Next/KernelSU-Next` · `SukiSU-Ultra/SukiSU-Ultra` (`ShirkNeko/SukiSU-Ultra`)
   - `bmax121/KernelPatch` · `bmax121/APatch`

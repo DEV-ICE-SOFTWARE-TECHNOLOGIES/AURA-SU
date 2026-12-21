@@ -4,7 +4,7 @@ Upstream Update Checker for AURA-SU Auto-Release CI (Python 3.10+ stdlib only).
 Dual-licensed under MIT OR Apache-2.0.
 
 Checks the latest DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA release and every root method
-in AURA's `registry/sources.json`, computes a deterministic `upstream_lock`, and compares
+in AURA's `REGISTRY/sources.json`, computes a deterministic `upstream_lock`, and compares
 it against the `manifest.json` asset of the latest published AURA-SU GitHub Release.
 """
 
