@@ -3,7 +3,7 @@
 Pure-AURA Asset Fetcher & Verifier for AURA-SU (Python 3.10+ stdlib only).
 Dual-licensed under MIT OR Apache-2.0.
 
-Consumes `registry/sources.json` directly from DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA,
+Consumes `REGISTRY/sources.json` directly from DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA,
 downloads `aura-arm64`, the versioned AURA installer ZIP, `SHA256SUMS.txt`, and all
 7 upstream root methods, verifies SHA-256 digests, Magisk APK ZIP layout, and
 AArch64 ELF (EM_AARCH64) headers, extracts `magiskboot` from Magisk.apk, and writes
@@ -27,11 +27,12 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 DEFAULT_AURA_REPO = "DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA"
 DEFAULT_SOURCES_URL = (
     "https://raw.githubusercontent.com/"
-    "DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA/main/registry/sources.json"
+    "DEV-ICE-SOFTWARE-TECHNOLOGIES/AURA/main/REGISTRY/sources.json"
 )
 MIN_MAGISK_APK_BYTES = 100 * 1024
 MIN_AARCH64_ELF_BYTES = 4 * 1024
@@ -64,7 +65,10 @@ def gh_headers(accept: str = "application/vnd.github+json") -> dict[str, str]:
 
 
 def http_get_bytes(url: str, accept: str = "application/octet-stream", timeout: int = 45) -> bytes:
-    req = urllib.request.Request(url, headers=gh_headers(accept=accept))
+    headers = gh_headers(accept=accept)
+    if urlparse(url).hostname == "raw.githubusercontent.com":
+        headers.pop("Authorization", None)
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
